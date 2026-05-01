@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+ db:
+   image: pgvector/pgvector:pg16   # PostgreSQL 16 + pgvector 확장이 포함된 공식 이미지
+   environment:
+     POSTGRES_USER: postgres
+     POSTGRES_PASSWORD: postgres
+     POSTGRES_DB: ragdb
+   ports:
+     - "5432:5432"                 # 로컬 5432 포트로 접근 가능
+   volumes:
+     - pgdata:/var/lib/postgresql/data   # 컨테이너 재시작해도 데이터 유지
+
+volumes:
+ pgdata:
