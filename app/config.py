@@ -1,0 +1,20 @@
+from pydantic_settings import BaseSettings  # .env 파일을 Python 객체로 읽어주는 라이브러리
+
+
+class Settings(BaseSettings):
+    # .env 키와 이름이 같으면 자동으로 값을 읽어옴
+    # 기본값 없음 → .env에 없으면 에러 발생
+    embed_model: str
+    llm_model: str
+    llm_temperature: float
+    top_k: int
+    db_url: str
+    ollama_url: str
+
+    class Config:
+        env_file = ".env"  # 읽어올 .env 파일 경로
+
+
+# 앱 전체에서 이 인스턴스를 import해서 사용
+# ex) from app.config import settings
+settings = Settings()
