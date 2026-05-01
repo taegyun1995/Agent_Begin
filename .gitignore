@@ -1,0 +1,27 @@
+# 환경변수 (절대 커밋 금지)
+.env
+
+# 개인 개발 계획
+PLAN.md
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 업로드 파일
+uploads/
+
+# OS
+.DS_Store
+.claude
