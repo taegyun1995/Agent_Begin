@@ -1,5 +1,11 @@
 from fastapi import APIRouter
 
+from app.domains.ingest.pipeline.chunk import (
+    ChunkStrategySelector,
+    FixedChunker,
+    OverlapChunker,
+    ParagraphChunker,
+)
 from app.domains.ingest.pipeline.loader import PlainLoader
 from app.domains.ingest.pipeline.preprocess import WhitespacePreprocessor
 from app.domains.ingest.repository import ChunkRepository
@@ -12,6 +18,11 @@ router = APIRouter()
 _service = IngestService(
     loader=PlainLoader(),
     preprocessor=WhitespacePreprocessor(),
+    chunk_selector=ChunkStrategySelector(
+        fixed=FixedChunker(),
+        overlap=OverlapChunker(),
+        paragraph=ParagraphChunker(),
+    ),
     repository=ChunkRepository(),
 )
 
