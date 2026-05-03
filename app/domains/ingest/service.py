@@ -35,6 +35,9 @@ class IngestService:
         text = self.preprocessor.process(doc.text)
         chunker = self.chunk_selector.select(text, doc.source_type, doc.file_ext)
         chunks = chunker.chunk(text)
+
+        # 임베딩을 DB INSERT 전에 호출 — 실패 시 orphan document 방지
+        # (가장 흔한 실패 모드: Ollama 일시 장애)
         embeddings = llm.embed(chunks)
 
         # documents 먼저 → 받은 id로 chunks 묶음
