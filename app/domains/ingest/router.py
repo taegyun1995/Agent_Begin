@@ -9,7 +9,7 @@ from app.domains.ingest.pipeline.chunk import (
 )
 from app.domains.ingest.pipeline.loader import FileLoader, PlainLoader
 from app.domains.ingest.pipeline.preprocess import WhitespacePreprocessor
-from app.domains.ingest.repository import ChunkRepository
+from app.domains.ingest.repository import ChunkRepository, DocumentRepository
 from app.domains.ingest.schemas import IngestRequest, IngestResponse
 from app.domains.ingest.service import IngestService
 
@@ -25,7 +25,8 @@ _service = IngestService(
         overlap=OverlapChunker(),
         paragraph=ParagraphChunker(),
     ),
-    repository=ChunkRepository(),
+    document_repository=DocumentRepository(),
+    chunk_repository=ChunkRepository(),
 )
 
 

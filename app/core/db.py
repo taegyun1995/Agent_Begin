@@ -24,12 +24,28 @@ def init_db():
     conn = get_connection()  # extension 생성 후 vector 타입 등록
     try:
         with conn.cursor() as cur:
+            # documents: 원본 문서
+            # plain: raw_text 채움 / text_file: file_path 채움
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS documents (
+                    id          SERIAL PRIMARY KEY,
+                    source_type VARCHAR NOT NULL,
+                    file_path   TEXT,
+                    raw_text    TEXT,
+                    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            # chunks: documents에 1:N으로 묶임
+            # embed_model로 모델 불일치 감지 (모델 바뀌면 재임베딩 필요)
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS chunks (
-                    id         SERIAL PRIMARY KEY,
-                    content    TEXT NOT NULL,
-                    embedding  vector(1024) NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    id          SERIAL PRIMARY KEY,
+                    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    chunk_index INT NOT NULL,
+                    content     TEXT NOT NULL,
+                    embedding   vector(1024) NOT NULL,
+                    embed_model VARCHAR NOT NULL,
+                    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
         conn.commit()

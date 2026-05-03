@@ -1,10 +1,11 @@
 from fastapi import UploadFile
 
+from app.config import settings
 from app.core import llm
 from app.domains.ingest.pipeline.chunk import ChunkStrategySelector
 from app.domains.ingest.pipeline.loader import LoadedDocument, Loader
 from app.domains.ingest.pipeline.preprocess import PreprocessStrategy
-from app.domains.ingest.repository import ChunkRepository
+from app.domains.ingest.repository import ChunkRepository, DocumentRepository
 
 
 class IngestService:
@@ -14,13 +15,15 @@ class IngestService:
         file_loader: Loader,
         preprocessor: PreprocessStrategy,
         chunk_selector: ChunkStrategySelector,
-        repository: ChunkRepository,
+        document_repository: DocumentRepository,
+        chunk_repository: ChunkRepository,
     ):
         self.plain_loader = plain_loader
         self.file_loader = file_loader
         self.preprocessor = preprocessor
         self.chunk_selector = chunk_selector
-        self.repository = repository
+        self.document_repository = document_repository
+        self.chunk_repository = chunk_repository
 
     def ingest_text(self, text: str) -> dict:
         return self._ingest(self.plain_loader.load(text))
@@ -33,5 +36,20 @@ class IngestService:
         chunker = self.chunk_selector.select(text, doc.source_type, doc.file_ext)
         chunks = chunker.chunk(text)
         embeddings = llm.embed(chunks)
-        self.repository.save(chunks, embeddings)
-        return {"chunk_count": len(chunks)}
+
+        # documents 먼저 → 받은 id로 chunks 묶음
+        # plain은 raw_text 저장 / text_file은 file_path만 저장 (원본은 uploads/에 있음)
+        raw_text = doc.text if doc.source_type == "plain" else None
+        document_id = self.document_repository.save(
+            source_type=doc.source_type,
+            file_path=doc.file_path,
+            raw_text=raw_text,
+        )
+        self.chunk_repository.save(
+            document_id=document_id,
+            chunks=chunks,
+            embeddings=embeddings,
+            embed_model=settings.embed_model,
+        )
+
+        return {"document_id": document_id, "chunk_count": len(chunks)}
