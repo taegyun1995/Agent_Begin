@@ -57,6 +57,7 @@ python -m app.main
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/ingest` | 텍스트 인제스트 (전처리 → 청킹 → 임베딩 → 저장) |
+| POST | `/ingest/file` | 파일 업로드 인제스트 (인코딩 자동 감지 + 원본 저장) |
 | POST | `/query` | 유사 문서 검색 후 LLM 요약 |
 
 Swagger UI: `http://localhost:8000/docs`

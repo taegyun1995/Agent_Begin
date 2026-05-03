@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     top_k: int
     db_url: str
     ollama_url: str
+    uploads_dir: str = "./uploads"  # 업로드된 원본 파일 저장 경로
 
     class Config:
         env_file = ".env"  # 읽어올 .env 파일 경로
