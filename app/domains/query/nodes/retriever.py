@@ -1,8 +1,24 @@
-from app.core import db, llm
+from app.config import settings
+from app.domains.query.nodes import retrieval
+
+
+def _build_strategy() -> retrieval.RetrievalStrategy:
+    # settings.retrieval_strategy에 따라 전략 선택. 모듈 로딩 시 한 번 실행.
+    name = settings.retrieval_strategy.lower()
+    vector = retrieval.VectorOnlyRetriever()
+    bm25 = retrieval.BM25OnlyRetriever()
+    if name == "vector":
+        return vector
+    if name == "bm25":
+        return bm25
+    if name == "hybrid":
+        return retrieval.HybridRetriever(vector=vector, bm25=bm25)
+    raise ValueError(f"unknown retrieval_strategy: {name!r} (vector | bm25 | hybrid)")
+
+
+_strategy = _build_strategy()
 
 
 def retrieve(query_text: str, top_k: int, threshold: float = 0.0) -> list[tuple]:
-    # 쿼리 임베딩 → pgvector 유사도 검색 → threshold 미만 컷
-    query_embedding = llm.embed([query_text])[0]
-    chunks = db.search_chunks(query_embedding, top_k=top_k)
-    return [(content, score) for content, score in chunks if score >= threshold]
+    # graph.py와의 호환을 위한 thin wrapper. 실제 검색은 _strategy가 수행.
+    return _strategy.retrieve(query_text, top_k, threshold)

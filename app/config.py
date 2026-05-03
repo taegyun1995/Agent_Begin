@@ -11,8 +11,9 @@ class Settings(BaseSettings):
     db_url: str
     ollama_url: str
     uploads_dir: str = "./uploads"  # 업로드된 원본 파일 저장 경로
-    retrieval_threshold: float = 0.7  # 1차 retrieve 통과 점수
+    retrieval_threshold: float = 0.7  # 1차 retrieve 통과 점수 (vector cosine 기준)
     fallback_threshold: float = 0.5   # 1차 결과 없을 때 fallback 통과 점수
+    retrieval_strategy: str = "vector"  # vector | bm25 | hybrid
 
     class Config:
         env_file = ".env"  # 읽어올 .env 파일 경로
