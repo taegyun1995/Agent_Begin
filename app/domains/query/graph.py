@@ -3,7 +3,7 @@ from typing import TypedDict
 from langgraph.graph import END, StateGraph
 
 from app.config import settings
-from app.domains.query.nodes import augment, generator, retriever
+from app.domains.query.nodes import augment, generator, no_result, retriever
 
 
 class QueryState(TypedDict, total=False):
@@ -42,25 +42,33 @@ def generator_node(state: QueryState) -> dict:
 
 
 def _has_results(state: QueryState) -> str:
-    # 조건부 엣지: chunks가 비어있으면 fallback, 있으면 augment
+    # 1차 retrieve 후: chunks 비었으면 fallback, 있으면 augment
     return "augment" if state.get("chunks") else "fallback"
 
 
+def _has_fallback_results(state: QueryState) -> str:
+    # fallback 후: chunks 비었으면 no_result(LLM 호출 X), 있으면 augment
+    return "augment" if state.get("chunks") else "no_result"
+
+
 def _build_graph():
-    # Phase 3 commit 3: fallback 분기 추가
-    # retriever (th=0.7) → 결과 있음? ─Yes─→ augment → generator → END
-    #                                  ─No──→ fallback (th=0.5) → augment → generator → END
+    # Phase 3 commit 4: no_result 분기 추가
+    # retriever(th=0.7) → 있음? ─Yes─→ augment → generator → END
+    #                          ─No──→ fallback(th=0.5) → 있음? ─Yes─→ augment → generator → END
+    #                                                          ─No──→ no_result → END
     g = StateGraph(QueryState)
     g.add_node("retriever", retriever_node)
     g.add_node("fallback", fallback_retriever_node)
     g.add_node("augment", augment.augment_node)
     g.add_node("generator", generator_node)
+    g.add_node("no_result", no_result.no_result_node)
 
     g.set_entry_point("retriever")
     g.add_conditional_edges("retriever", _has_results, {"augment": "augment", "fallback": "fallback"})
-    g.add_edge("fallback", "augment")
+    g.add_conditional_edges("fallback", _has_fallback_results, {"augment": "augment", "no_result": "no_result"})
     g.add_edge("augment", "generator")
     g.add_edge("generator", END)
+    g.add_edge("no_result", END)
 
     return g.compile()
 
