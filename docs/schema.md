@@ -26,6 +26,9 @@ CREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);
 ```
 
 ## query_logs (쿼리 이력)
+
+> 관측성 도입 시점에 추가 예정. PLAN의 "향후 검토" 섹션 참고.
+
 ```sql
 CREATE TABLE query_logs (
   id                  UUID PRIMARY KEY,
