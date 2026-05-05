@@ -6,5 +6,5 @@ class IngestRequest(BaseModel):
 
 
 class IngestResponse(BaseModel):
-    document_id: int
+    document_id: str  # ES UUID
     chunk_count: int

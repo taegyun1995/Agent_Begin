@@ -53,6 +53,7 @@ class IngestService:
             chunks=chunks,
             embeddings=embeddings,
             embed_model=settings.embed_model,
+            source_type=doc.source_type,
         )
 
         return {"document_id": document_id, "chunk_count": len(chunks)}

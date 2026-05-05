@@ -8,7 +8,6 @@ class Settings(BaseSettings):
     llm_model: str
     llm_temperature: float
     top_k: int
-    db_url: str
     ollama_url: str
     es_url: str = "http://localhost:9200"  # Elasticsearch
     uploads_dir: str = "./uploads"  # 업로드된 원본 파일 저장 경로
