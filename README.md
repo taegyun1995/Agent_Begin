@@ -1,6 +1,6 @@
 # RAG Agent
 
-로컬 LLM 기반 **RAG (Retrieval-Augmented Generation) 서버**. 문서를 임베딩해서 pgvector에 저장하고, 쿼리 시 관련 청크를 검색해 LLM이 답변을 생성한다. 외부 API에 의존하지 않는 self-hosted 구성.
+로컬 LLM 기반 **RAG (Retrieval-Augmented Generation) 서버**. 문서를 임베딩해서 Elasticsearch에 색인하고, 쿼리 시 관련 청크를 검색해 LLM이 답변을 생성한다. 외부 API에 의존하지 않는 self-hosted 구성.
 
 > 현재는 단일 파이프라인 RAG 서버. 향후 도메인 특화(어린이 식단/헬스케어) + Tool calling 기반 agent로 확장 계획.
 
@@ -8,8 +8,10 @@
 
 - **FastAPI** + **uvicorn** — API 서버
 - **Ollama** — 로컬 LLM (`bge-m3` 임베딩 1024차원 / `llama3.2` 생성)
-- **PostgreSQL + pgvector** — 벡터 DB (Docker)
+- **Elasticsearch 8.x** — 검색 백엔드 (벡터 + BM25). `analysis-nori` 플러그인 (한국어 형태소)
+- **Kibana** — ES 시각화/관리 (선택)
 - **LangGraph** — 쿼리 파이프라인 흐름 제어 (분기 / fallback / no_result)
+- **Chainlit** — Chat UI (선택, 별도 프로세스에서 RAG 서버를 HTTP로 호출)
 
 ## 시작하기
 
@@ -41,12 +43,23 @@ cp .env.example .env
 ### 4. 실행 (터미널 3개)
 
 ```bash
-docker-compose up -d              # 터미널 1: DB
+docker-compose up -d --build      # 터미널 1: ES + Kibana (첫 빌드 시 nori 설치)
 ollama serve                      # 터미널 2: LLM
-uvicorn app.main:app --reload     # 터미널 3: 앱
+uvicorn app.main:app --reload     # 터미널 3: RAG API (포트 8000)
 ```
 
 Swagger UI: <http://localhost:8000/docs>
+Kibana: <http://localhost:5601>
+
+### 5. Chat UI (선택)
+
+```bash
+chainlit run chainlit_app.py --port 8001   # 터미널 4: Chainlit UI
+```
+
+브라우저: <http://localhost:8001>
+
+Chainlit은 **별도 프로세스**로 RAG 서버를 HTTP 호출. RAG_SERVER_URL 환경변수로 다른 호스트 가리킬 수 있음 (미래 agent server 분리 시 그대로 활용).
 
 ## API
 
@@ -63,14 +76,14 @@ Swagger UI: <http://localhost:8000/docs>
 curl -X POST http://localhost:8000/ingest \
   -H "Content-Type: application/json" \
   -d '{"text": "FastAPI는 Python 기반 모던 웹 프레임워크."}'
-# → {"document_id": 1, "chunk_count": 1}
+# → {"document_id": "702da803-ec46-4ac0-b0ce-88229f207bef", "chunk_count": 1}
 ```
 
 **파일 인제스트**
 ```bash
 curl -X POST http://localhost:8000/ingest/file \
   -F "file=@README.md"
-# → {"document_id": 2, "chunk_count": 5}
+# → {"document_id": "...", "chunk_count": 5}
 # uploads/<sha256>.md 에 원본 저장됨
 ```
 
@@ -96,28 +109,31 @@ curl -X POST http://localhost:8000/query \
 | `RETRIEVAL_THRESHOLD` | 1차 retrieve 통과 점수 (vector cosine 기준) | `0.7` |
 | `FALLBACK_THRESHOLD` | 1차 결과 없을 때 fallback 통과 점수 | `0.5` |
 | `UPLOADS_DIR` | 파일 업로드 저장 경로 | `./uploads` |
-| `DB_URL` | PostgreSQL 연결 URL | (필수) |
+| `ES_URL` | Elasticsearch URL | `http://localhost:9200` |
 | `OLLAMA_URL` | Ollama 서버 URL | `http://localhost:11434` |
+| `RAG_SERVER_URL` | Chainlit이 호출할 RAG 서버 URL | `http://localhost:8000` |
 
 ## 프로젝트 구조
 
 ```
-app/
-├── core/                # 도메인 공용 (db, llm 클라이언트)
-├── main.py              # FastAPI 부트스트랩
-└── domains/
-    ├── ingest/          # 인제스트 도메인
-    │   ├── pipeline/    # loader / preprocess / chunk (Strategy 패턴)
-    │   ├── repository.py
-    │   ├── router.py
-    │   ├── schemas.py
-    │   └── service.py
-    └── query/           # 쿼리 도메인
-        ├── nodes/       # retriever / augment / generator / no_result
-        ├── graph.py     # LangGraph StateGraph
-        ├── router.py
-        ├── schemas.py
-        └── service.py
+.
+├── app/                     # RAG 서버 본체
+│   ├── core/                # 도메인 공용 (es, llm 클라이언트)
+│   ├── main.py              # FastAPI 부트스트랩
+│   └── domains/
+│       ├── ingest/          # 인제스트 도메인
+│       │   ├── pipeline/    # loader / preprocess / chunk (Strategy 패턴)
+│       │   ├── repository.py
+│       │   ├── router.py
+│       │   ├── schemas.py
+│       │   └── service.py
+│       └── query/           # 쿼리 도메인
+│           ├── nodes/       # retriever / augment / generator / no_result
+│           ├── graph.py     # LangGraph StateGraph
+│           ├── router.py
+│           ├── schemas.py
+│           └── service.py
+└── chainlit_app.py          # Chat UI (별도 프로세스, RAG 서버를 HTTP 호출)
 ```
 
 ## 파이프라인 흐름
@@ -136,10 +152,10 @@ IngestService:
     ↓ FixedChunker | OverlapChunker | ParagraphChunker
   chunker.chunk(text)
     ↓ list[chunk]
-  llm.embed(chunks)              ← Ollama 호출. 실패 시 DB 안 만짐 (orphan 방지)
+  llm.embed(chunks)              ← Ollama 호출. 실패 시 ES 색인 안 됨 (orphan 방지)
     ↓ list[vector]
-  DocumentRepository.save        → document_id
-  ChunkRepository.save           → chunks 1:N으로 묶임
+  DocumentRepository.save        → ES documents 인덱스 (UUID 자동 생성)
+  ChunkRepository.save           → ES chunks 인덱스 (bulk, document_id로 묶임)
     ↓
 {document_id, chunk_count}
 ```
@@ -159,6 +175,6 @@ LangGraph StateGraph:
 
 ## 개발 참고
 
-- 아키텍처/진화 다이어그램: [docs/architecture.md](docs/architecture.md)
-- DB 스키마: [docs/schema.md](docs/schema.md)
+- 아키텍처: [docs/architecture.md](docs/architecture.md)
+- 인덱스 스키마: [docs/schema.md](docs/schema.md)
 - 개발 계획: PLAN.md (git 미포함)

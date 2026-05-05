@@ -1,370 +1,228 @@
 # 아키텍처
 
-> 전체 목표 아키텍처 기준. 각 항목에 구현 Phase 표시.
-
-```mermaid
-%%{init: {'theme': 'dark'}}%%
-flowchart LR
-    C([Client])
-
-    subgraph INGEST["인제스트 파이프라인"]
-        direction LR
-        A1[POST /ingest]
-        A2[POST /ingest/file]
-        DS[IngestService]
-        LD[Load]
-        PR[전처리]
-        CK[청킹]
-        EM[임베딩]
-        SV[저장]
-    end
-
-    subgraph QUERY["쿼리 파이프라인"]
-        direction LR
-        A3[POST /query]
-        QS[QueryService]
-        RT[retrieve]
-        D1{결과?}
-        FB[fallback]
-        D2{결과?}
-        AU[augment]
-        GE[generate]
-        NR[no_result]
-    end
-
-    subgraph INFRA["Infrastructure"]
-        direction TB
-        OL[Ollama]
-        PG[pgvector]
-    end
-
-    C --> A1
-    C --> A2
-    C --> A3
-
-    A1 --> DS
-    A2 --> DS
-    DS --> LD --> PR --> CK --> EM --> SV
-
-    A3 --> QS
-    QS --> RT --> D1
-    D1 -->|있음| AU
-    D1 -->|없음| FB --> D2
-    D2 -->|있음| AU
-    D2 -->|없음| NR
-    AU --> GE
-
-    EM --> OL
-    SV --> PG
-    RT --> OL
-    RT --> PG
-    GE --> OL
-    GE --> PG
-```
+현재 시점의 최종 아키텍처. 진화 이력은 git log + PLAN.md 참조.
 
 ---
 
 ## 인제스트 파이프라인
 
-| 단계 | 내용 | Phase |
-|---|---|---|
-| Load | plain: text 직접 / text_file: 인코딩 감지 + uploads 저장 | Phase 1 (plain) / Phase 2 (file) |
-| 전처리 | 공백 정리, strip | Phase 1 (인라인) / Phase 2 (PreprocessStrategy ABC) |
-| 청킹 | OverlapChunker, chunk_size=500, overlap=50 | Phase 1 (하드코딩) / Phase 2 (ChunkStrategy ABC) |
-| 임베딩 | bge-m3, 청크 하나씩 | Phase 1 / Phase 4 (배치 + 재시도 + 캐시) |
-| 저장 | chunks 테이블 insert | Phase 1 / Phase 4 (documents 분리 + 트랜잭션) |
-| IngestService | Facade 패턴으로 파이프라인 묶기 | Phase 2 |
-
-**Phase 1/2 응답**: `{ chunk_count }`
-**Phase 4+ 응답**: `{ document_id, chunk_count, embed_model, source_type }`
-
----
-
-## 쿼리 파이프라인
-
-| 단계 | 내용 | Phase |
-|---|---|---|
-| retrieve | bge-m3 임베딩 → pgvector 검색 top-k=5, threshold=0.7 | Phase 1 |
-| fallback retrieve | threshold=0.5 재시도 | Phase 3 |
-| augment | Phase 1/2: generator 안에 `build_prompt` 인라인 / Phase 3: 별도 노드 + ScoreReranker → 상위 3개 선택 | Phase 1 (인라인) / Phase 3 (노드 분리 + 리랭킹) |
-| generate | Ollama LLM, temperature=0.1, llm_model 동적 변경 | Phase 1 |
-| query_logs | 쿼리 이력 저장 (성공/실패 무관) | (보류 — PLAN의 향후 검토) |
-| QueryService | Facade로 retrieve → generate 함수 합성 | Phase 2 |
-| LangGraph 도입 | StateGraph로 분기/fallback 표현 (분기 생기는 시점) | Phase 3 |
-| RetrievalStrategy | VectorOnly / BM25Only / Hybrid (RRF) | Phase 5 |
-
-**Phase 1/2 응답**: `{ answer, sources }`
-**Phase 3+ 응답**: `{ answer, sources: [{chunk_index, content}], llm_model }`
-
----
-
-## Phase별 진화
-
-각 Phase는 **하나의 축**만 중점적으로 진화시킨다. 한 번에 여러 축을 건드리지 않는 게 마이그레이션 비용을 낮춘다.
-
-### Phase 1 — MVP, 직선 함수 호출
-
 ```mermaid
 %%{init: {'theme': 'dark'}}%%
 flowchart LR
     C([Client])
-    A1[POST /ingest]
-    A3[POST /query]
 
-    subgraph APP["app/ (플랫)"]
-        direction TB
-        subgraph IG["ingest()"]
-            direction LR
-            PR1[전처리<br/>인라인]
-            CK1[OverlapChunker<br/>하드코딩]
-            EM1[임베딩<br/>단건]
-            SV1[INSERT]
-            PR1 --> CK1 --> EM1 --> SV1
-        end
-        subgraph QR["query()"]
-            direction LR
-            QE1[쿼리 임베딩]
-            SR1[유사도 검색]
-            GE1[generate]
-            QE1 --> SR1 --> GE1
-        end
-    end
-
-    subgraph INFRA
-        OL[Ollama<br/>bge-m3 + llama3.2]
-        PG[(chunks<br/>단일 테이블)]
-    end
-
-    C --> A1 --> IG
-    C --> A3 --> QR
-    EM1 -.-> OL
-    SV1 -.-> PG
-    QE1 -.-> OL
-    SR1 -.-> PG
-    GE1 -.-> OL
-```
-
-**특징**
-- 모듈: `app/` 플랫 (`ingest.py`, `query.py`, `db.py`, `llm.py`)
-- 분기 없음, 에러 처리 최소
-- DB: `chunks` 한 테이블, `embedding vector(1024)`만
-- 응답: `{ chunk_count }`, `{ answer, sources }`
-
----
-
-### Phase 2 — 도메인 분리 + Strategy 패턴
-
-```mermaid
-%%{init: {'theme': 'dark'}}%%
-flowchart LR
-    C([Client])
-    A1[POST /ingest]
-    A2[POST /ingest/file]
-    A3[POST /query]
-
-    subgraph DOC["domains/ingest"]
-        direction TB
-        DS[IngestService<br/>Facade]
-        LD[Loader<br/>plain / file]
-        subgraph PRES["PreprocessStrategy ABC"]
-            WP[Whitespace]
-        end
-        subgraph CKS["ChunkStrategy ABC"]
-            FX[Fixed]
-            OV[Overlap]
-            PA[Paragraph]
-        end
-        EM2[임베딩]
-        SV2[저장]
-        DS --> LD --> PRES --> CKS --> EM2 --> SV2
-    end
-
-    subgraph QRY["domains/query"]
+    subgraph PIPE["IngestService 파이프라인"]
         direction LR
-        QS[QueryService<br/>Facade]
-        subgraph QN["nodes/"]
-            direction LR
-            RT2[retriever]
-            AU2[build_prompt<br/>인라인 = A]
-            GE2[generator]
-            RT2 --> AU2 --> GE2
-        end
-        QS --> RT2
+        IS[IngestService]
+        LD[Loader<br/>plain / file]
+        PR[PreprocessStrategy<br/>Whitespace]
+        CK[ChunkStrategySelector<br/>Fixed / Overlap / Paragraph]
+        EM[임베딩]
+        DSV[DocumentRepo<br/>save]
+        CSV[ChunkRepo<br/>bulk index]
+        IS --> LD --> PR --> CK --> EM --> DSV --> CSV
     end
 
-    C --> A1 --> DS
-    C --> A2 --> DS
-    C --> A3 --> QS
+    subgraph INFRA["Infrastructure"]
+        direction TB
+        OL[Ollama<br/>bge-m3]
+        ESD[(ES documents<br/>원본/메타)]
+        ESC[(ES chunks<br/>content + vector)]
+    end
+
+    C --> A1[POST /ingest]
+    C --> A2[POST /ingest/file]
+    A1 --> IS
+    A2 --> IS
+
+    EM -.embed.-> OL
+    DSV -.index.-> ESD
+    CSV -.bulk.-> ESC
 ```
 
-**Phase 1 → 2 변화점**
-- **구조**: 플랫 → `domains/ingest`, `domains/query`로 도메인 분리
-- **확장점**: 청킹/전처리에 ABC 도입 → 새 전략 추가 시 기존 코드 수정 없음
-- **입력 채널**: `/ingest/file` 추가 (charset-normalizer로 인코딩 감지)
-- **쿼리 도메인 분리**: `nodes/retriever`, `nodes/generator` 분할 — `build_prompt`(=RAG의 A)는 generator 안에 인라인 유지 (Phase 3에서 별도 augment 노드로 추출 예정)
-- **흐름 제어는 그대로**: 분기/루프 없음 → LangGraph는 아직 도입 X, Facade는 함수 합성으로
+| 단계 | 내용 |
+|---|---|
+| Loader | `PlainLoader` (text 직접) / `FileLoader` (charset-normalizer로 인코딩 감지 + uploads/ 저장) |
+| 전처리 | `PreprocessStrategy` ABC + `WhitespacePreprocessor` (공백/빈 줄 정리) |
+| 청킹 | `ChunkStrategy` ABC + `Fixed/Overlap/Paragraph` + `ChunkStrategySelector` (입력 보고 자동 선택) |
+| 임베딩 | `bge-m3` (Ollama). 청크 리스트를 한 번의 호출로 처리. **DB 색인 전 호출 — 실패 시 orphan 방지** |
+| 저장 (documents) | `DocumentRepository` → ES `documents` 인덱스 (UUID 자동 생성, refresh=true) |
+| 저장 (chunks) | `ChunkRepository` → ES `chunks` 인덱스 (bulk, refresh=true) |
+| IngestService | Facade — 위 단계를 한 메서드로 묶음 |
+
+**응답**: `{ document_id (UUID), chunk_count }`
 
 ---
 
-### Phase 3 — 쿼리 분기 (LangGraph 등장)
+## 쿼리 파이프라인 (LangGraph)
 
 ```mermaid
 %%{init: {'theme': 'dark'}}%%
 flowchart LR
-    C([Client]) --> A3[POST /query] --> QS[QueryService]
+    User([User])
 
-    subgraph QRY["domains/query"]
-        direction TB
+    subgraph UI["Chainlit UI (별도 프로세스, 선택)"]
+        CL[chainlit_app.py]
+    end
+
+    Client([API Client<br/>curl / Swagger 등])
+
+    subgraph QSV["QueryService"]
+        QS[QueryService]
         subgraph LG["LangGraph StateGraph"]
             direction LR
-            RT[retriever<br/>top-k=5, th=0.7]
-            D1{score ≥ 0.7<br/>결과 있음?}
+            RT[retriever<br/>RetrievalStrategy]
+            D1{score ≥ 0.7?}
             FB[fallback retriever<br/>th=0.5]
-            D2{score ≥ 0.5<br/>결과 있음?}
-            subgraph AUG["augment 노드"]
-                direction LR
-                subgraph RSABC["RerankStrategy ABC"]
-                    SR[ScoreReranker<br/>top-5 → top-3]
-                end
-                BP[build_prompt<br/>← Phase 2 generator에서 이동]
-                SR --> BP
-            end
-            GE[generator<br/>LLM 호출]
-            NR[no_result<br/>문서 없음 응답]
+            D2{score ≥ 0.5?}
+            AU[augment<br/>Rerank + build_prompt]
+            GE[generator]
+            NR[no_result]
+
             RT --> D1
-            D1 -->|Yes| AUG
+            D1 -->|Yes| AU
             D1 -->|No| FB --> D2
-            D2 -->|Yes| AUG
+            D2 -->|Yes| AU
             D2 -->|No| NR
-            AUG --> GE
+            AU --> GE
         end
-        QS --> LG
+        QS --> RT
     end
 
-    PG[(pgvector<br/>chunks)]
-    RT -.-> PG
-    FB -.-> PG
+    subgraph INFRA["Infrastructure"]
+        direction TB
+        OL[Ollama<br/>bge-m3 + llama3.2]
+        ES[(ES chunks)]
+    end
+
+    User --> CL
+    CL -.HTTP POST /query.-> A3[POST /query]
+    Client --> A3
+    A3 --> QS
+
+    RT -.embed query.-> OL
+    RT -.knn / match / RRF.-> ES
+    FB -.knn / match / RRF.-> ES
+    GE -.generate.-> OL
 ```
 
-**Phase 2 → 3 변화점**
-- **분기 등장** → LangGraph가 비로소 값을 함: `score ≥ threshold` 비교 + `fallback`(0.7 → 0.5) 루프
-- **augment 노드 분리**: Phase 2의 `generator` 안 `build_prompt`가 augment로 이동
-- **리랭킹**: `RerankStrategy ABC` + `ScoreReranker` (top-5 → top-3, 관련도 압축)
-- **no_result 분기**: 빈 결과일 때 "문서 없음" 응답
+| 단계 | 내용 |
+|---|---|
+| retrieve | bge-m3 임베딩 → ES 검색 (전략에 따라 knn / match / 둘 다) |
+| 분기 D1 | `score ≥ retrieval_threshold` (vector cosine 기준, default 0.7) — 결과 없으면 fallback |
+| fallback retrieve | `score ≥ fallback_threshold` (default 0.5)로 재시도 |
+| 분기 D2 | fallback 결과 없으면 `no_result` (LLM 호출 X) |
+| augment | `RerankStrategy` ABC + `ScoreReranker` (top-5 → top-3) → `build_prompt` (RAG의 A) |
+| generate | `llama3.2` (Ollama) 호출 |
+| no_result | "관련 문서를 찾을 수 없습니다" 고정 응답 |
+| QueryService | LangGraph StateGraph invoke |
+
+**응답**: `{ answer, sources: [str] }`
+
+## RetrievalStrategy
+
+`.env`의 `RETRIEVAL_STRATEGY`로 선택:
+
+| 전략 | 구현 | ES 호출 |
+|---|---|---|
+| `vector` | `VectorOnlyRetriever` | `knn_search` (dense_vector + cosine) |
+| `bm25` | `BM25OnlyRetriever` | `match` query (nori 분석기) |
+| `hybrid` | `HybridRetriever` | knn + match 각각 호출 → 코드 측 RRF 결합 (k=60) |
+
+vector cosine score는 ES의 `(1 + cos) / 2` 형태에서 cosine 값으로 환산되어 threshold에 일관 사용.
+
+## Infrastructure
+
+- **Ollama** (로컬 LLM 서버) — `bge-m3` 임베딩 + `llama3.2` 생성
+- **Elasticsearch 8.x + Kibana** (Docker) — `chunks` / `documents` 두 인덱스. `analysis-nori` 플러그인 (한국어 형태소)
+
+DB 스키마는 [schema.md](schema.md) 참고.
 
 ---
 
-### Phase 4 — 인제스트 안정성
+## 향후 확장: Agent Server와의 통합
+
+이 RAG 서버는 **검색 인프라**로 자기 역할에 고정. 자율 의사결정/도구 호출이 필요한 도메인 솔루션은 **별도 Agent Server**로 분리해서 이 RAG를 도구 1개로 사용.
 
 ```mermaid
 %%{init: {'theme': 'dark'}}%%
 flowchart LR
-    C([Client]) --> AI[POST /ingest, /ingest/file] --> IS[IngestService]
+    Client([Client])
 
-    subgraph INGEST["domains/ingest (강화)"]
-        direction LR
-        IS --> LD[Loader] --> PR[전처리] --> CK[청킹]
-        CK --> CACHE[임베딩 캐시<br/>SHA256 키]
-        CACHE --> EBE[배치 임베딩<br/>+ exponential backoff 재시도]
-        EBE --> TX
-        subgraph TX["트랜잭션 (전체 성공/롤백)"]
-            direction LR
-            DSV[documents INSERT]
-            CSV[chunks INSERT<br/>FK: document_id]
-            DSV --> CSV
+    subgraph AGENT["Agent Server (별도 프로젝트)"]
+        direction TB
+        AS[LangGraph<br/>ReAct + Plan-Execute]
+        subgraph TOOLS["Tools"]
+            direction TB
+            T1[rag_search]
+            T2[nutrition_calc]
+            T3[allergy_check]
+            T4[meal_calendar]
         end
+        SAFE[답변 안전성 검증]
+        AUDIT[(Audit Log<br/>compliance)]
+        USER[(User / Profile<br/>부모-자녀)]
+        AS --> TOOLS
+        AS --> SAFE
+        AS -.audit.-> AUDIT
+        AS -.read.-> USER
     end
 
-    subgraph DB["pgvector (Alembic 관리)"]
+    subgraph RAG["RAG Server (이 프로젝트, 그대로)"]
         direction TB
-        DOC[(documents)]
-        CHK[(chunks)]
-        DOC ==1:N==> CHK
+        API[POST /ingest, /query]
+        ES_DB[(Elasticsearch)]
+        API --> ES_DB
     end
 
-    TX -.-> DB
+    subgraph EXT["외부 도메인 서비스"]
+        direction TB
+        NUT[(영양 DB<br/>식약처 등)]
+        ALG[(알레르기 정보)]
+        CAL[캘린더 API]
+    end
+
+    Client --> AS
+    T1 -.HTTP POST /query.-> API
+    T2 -.HTTP / lib.-> NUT
+    T3 -.HTTP / lib.-> ALG
+    T4 -.HTTP.-> CAL
 ```
 
-**Phase 3 → 4 변화점**
-- **DB 모델 분리**: `chunks` 단독 → `documents` ↔ `chunks` (1:N FK)
-- **트랜잭션**: `documents`/`chunks` INSERT를 단일 트랜잭션으로 — 부분 실패 시 전체 롤백
-- **배치 임베딩**: 청크 하나씩 → `batch_size`개 묶어서 호출 (Ollama 호출 횟수 ↓)
-- **재시도**: exponential backoff (Ollama 일시 장애 대응)
-- **임베딩 캐시**: 동일 텍스트 SHA256 키로 재임베딩 방지
-- **Alembic 도입**: `init_db` DDL → 버전 관리되는 마이그레이션
+### 분리 원칙
 
----
+| 책임 | RAG Server (이 프로젝트) | Agent Server (별도 프로젝트) |
+|---|---|---|
+| 도메인 의존성 | **무관** (어떤 텍스트든 인제스트/검색) | **특화** (어린이 식단/헬스케어) |
+| Stateless? | ✅ | ❌ (대화 history) |
+| 응답 시간 | 수초 | 수십 초 (ReAct 루프) |
+| LLM 호출/요청 | 1회 | N회 (도구 호출 + 평가 루프) |
+| 컴플라이언스 layer | 일반 | **Audit / 안전성 검증 강제** |
 
-### Phase 5 — 하이브리드 검색 (pgvector 내부)
+### 통신 방식
 
-```mermaid
-%%{init: {'theme': 'dark'}}%%
-flowchart LR
-    QS[QueryService] --> LG[LangGraph]
-    LG --> RT[retriever]
+- **HTTP REST** — agent의 `rag_search` 도구가 이 RAG 서버의 `POST /query` 호출
+- 코드 변화 0 — RAG 서버는 일반 HTTP API, agent는 일반 HTTP client (`httpx` 등)
+- 격상 시나리오:
+  - 응답 streaming UI 필요 → SSE 추가
+  - 매우 높은 throughput → gRPC 검토
+  - 인제스트가 비동기 (Slack/Discord webhook 등) → Message Queue (Redis Streams → 관리형 Kafka)
 
-    subgraph RSABC["RetrievalStrategy ABC"]
-        direction TB
-        VO[VectorOnly<br/>cosine, HNSW]
-        BM[BM25Only<br/>tsvector + ts_rank]
-        HY[Hybrid<br/>RRF / weighted]
-    end
+### 인프라 토폴로지 (예시)
 
-    RT --> RSABC
+```yaml
+# docker-compose (개발) 또는 K8s (프로덕션) 내부
+networks:
+  internal:
 
-    subgraph PG["pgvector (인프라 그대로)"]
-        direction TB
-        VEC[vector index<br/>HNSW]
-        TS[tsvector + GIN]
-    end
+services:
+  rag-server:        # 이 프로젝트
+  elasticsearch:
+  kibana:
+  ollama:            # 로컬
 
-    RSABC -.-> PG
+  agent-server:      # 별도 프로젝트
+  # ... agent용 PostgreSQL (user/audit), Redis (대화 state) 등
 ```
 
-**Phase 4 → 5 변화점**
-- **인프라 그대로**: pgvector 유지, 인덱스만 추가 (`tsvector` + GIN)
-- **`RetrievalStrategy` ABC**: `VectorOnly` / `BM25Only` / `Hybrid` 3개 구현체
-- **결합 방식**: RRF(Reciprocal Rank Fusion) 또는 weighted score fusion
-- **측정**: 동일 쿼리셋으로 retrieval 품질 정량 비교 — 다음 Phase 진입 판단 근거
-
----
-
-### Phase 6 — OpenSearch 마이그레이션 (조건부)
-
-⚠️ Phase 5 측정에서 pgvector 한계가 명확할 때만 진행. 그렇지 않으면 스킵.
-
-```mermaid
-%%{init: {'theme': 'dark'}}%%
-flowchart LR
-    QS[QueryService] --> LG[LangGraph] --> RT[retriever]
-    RT --> RSABC[RetrievalStrategy ABC]
-
-    RSABC --> OSI[OpenSearchHybridRetriever]
-    OSI --> OS[(OpenSearch)]
-
-    subgraph LEGACY["pgvector"]
-        PG[(chunks/documents)]
-    end
-```
-
-**Phase 5 → 6 변화점**
-- **인프라 추가**: OpenSearch + dashboards 컨테이너
-- **`RetrievalStrategy` 인터페이스 유지** → LangGraph/QueryService 코드 무수정 (Strategy 효과 회수)
-- **데이터 동기화**: pgvector → OpenSearch 마이그레이션 스크립트 또는 dual-write
-- **점진 전환**: feature flag로 backend 토글 (롤백 가능성 확보)
-
----
-
-### 한눈에: Phase별 진화축
-
-| 축 | P1 | P2 | P3 | P4 | P5 | P6 |
-|---|---|---|---|---|---|---|
-| **구조** | 플랫 `app/` | 도메인 분리 | (유지) | (유지) | (유지) | (유지) |
-| **확장점** | 하드코딩 | Strategy ABC | + Rerank ABC | (유지) | + Retrieval ABC | (유지) |
-| **흐름 제어** | 직선 함수 | 직선 + Facade | LangGraph 분기/루프 | (유지) | (유지) | (유지) |
-| **augmentation (RAG의 A)** | generator 인라인 | (유지) | 별도 노드 + Rerank | (유지) | (유지) | (유지) |
-| **DB** | chunks | (유지) | (유지) | + documents (1:N) | + tsvector 인덱스 | OpenSearch 백엔드 |
-| **검색** | cosine | (유지) | + fallback threshold | (유지) | + BM25 하이브리드 (RRF) | (백엔드 교체) |
-| **임베딩** | 단건 | (유지) | (유지) | 배치 + 재시도 + 캐시 | (유지) | (유지) |
-| **입력 채널** | plain | + file | (유지) | (유지) | (유지) | (유지) |
-| **DB 마이그레이션** | init_db | (유지) | (유지) | + Alembic | (유지) | (유지) |
+Agent는 `http://rag-server:8000/query`로 내부 통신 (외부 노출 X).
