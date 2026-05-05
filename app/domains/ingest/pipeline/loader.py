@@ -1,3 +1,11 @@
+"""입력 → 정규화된 LoadedDocument 변환.
+
+다양한 입력 형식(텍스트/파일/...)을 동일한 자료구조로 통일해 다음 단계로 넘김.
+새 입력 채널 추가 = Loader 구현체 1개 추가.
+
+- PlainLoader: text 문자열 → 그대로 통과 (source_type=plain)
+- FileLoader:  UploadFile → 인코딩 자동 감지 + 디코딩 + 원본은 sha256 해시 파일명으로 저장
+"""
 import hashlib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass

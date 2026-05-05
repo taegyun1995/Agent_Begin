@@ -1,3 +1,8 @@
+"""retriever 노드 — RetrievalStrategy의 thin wrapper.
+
+`settings.retrieval_strategy` 값에 따라 모듈 로딩 시 단일 전략 선택.
+graph.py는 retriever.retrieve()만 호출 — 어느 전략인지 모름.
+"""
 from app.config import settings
 from app.domains.query.nodes import retrieval
 

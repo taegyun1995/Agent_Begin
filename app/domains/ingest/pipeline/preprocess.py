@@ -1,3 +1,10 @@
+"""텍스트 노이즈 제거.
+
+PreprocessStrategy ABC + 구현체. 출처(source_type) 무관하게 모든 텍스트에 동일 정책 적용.
+새 정제 정책 추가 = Strategy 구현체 1개 추가.
+
+- WhitespacePreprocessor: strip + 연속 공백/빈 줄 정리
+"""
 import re
 from abc import ABC, abstractmethod
 

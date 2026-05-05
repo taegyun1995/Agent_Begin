@@ -1,3 +1,8 @@
+"""FastAPI 부트스트랩.
+
+lifespan에서 ES 인덱스 초기화 후 인제스트/쿼리 라우터 등록.
+비즈니스 로직 없음 — 도메인 라우터에 위임만.
+"""
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI

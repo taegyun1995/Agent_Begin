@@ -1,3 +1,13 @@
+"""텍스트 → 청크 리스트 분할 + 입력 보고 자동 전략 선택.
+
+ChunkStrategy ABC + 3개 구현체:
+- FixedChunker:     고정 크기 단순 분할
+- OverlapChunker:   슬라이딩 윈도우 (문맥 끊김 방지)
+- ParagraphChunker: 빈 줄 단위 분할 (단락 의미 보존)
+
+ChunkStrategySelector: 입력 특성(파일 확장자 / 길이 / 단락 구조) 보고 자동 선택.
+호출자(IngestService)는 어느 전략이 골라졌는지 모름.
+"""
 from abc import ABC, abstractmethod
 
 

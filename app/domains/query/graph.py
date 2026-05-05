@@ -1,3 +1,13 @@
+"""쿼리 LangGraph StateGraph 정의.
+
+흐름:
+  retriever → (score ≥ 0.7?) ─Yes─→ augment → generator → END
+                              ─No──→ fallback retrieve(0.5) → (있음?) ─Yes─→ augment → ...
+                                                                       ─No──→ no_result → END
+
+State는 단일 TypedDict — 노드 간 자동 머지.
+새 노드 추가 = `add_node` + `add_edge` (또는 `add_conditional_edges`).
+"""
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -52,7 +62,6 @@ def _has_fallback_results(state: QueryState) -> str:
 
 
 def _build_graph():
-    # Phase 3 commit 4: no_result 분기 추가
     # retriever(th=0.7) → 있음? ─Yes─→ augment → generator → END
     #                          ─No──→ fallback(th=0.5) → 있음? ─Yes─→ augment → generator → END
     #                                                          ─No──→ no_result → END

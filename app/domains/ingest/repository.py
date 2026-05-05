@@ -1,3 +1,10 @@
+"""ES 영속 계층.
+
+- DocumentRepository: 원본/메타를 `documents` 인덱스에 저장 (1건씩 index)
+- ChunkRepository: 청크들을 `chunks` 인덱스에 bulk 색인 (document_id로 1:N 묶음)
+
+ID는 클라이언트 생성 UUID. refresh=True로 인제스트 직후 검색 가능 (학습 단계 편의).
+"""
 import uuid
 from datetime import datetime, timezone
 

@@ -1,3 +1,13 @@
+"""인제스트 파이프라인 Facade.
+
+비즈니스 흐름:
+  Loader → Preprocess → ChunkSelector → Chunker → Embed → DocumentRepo → ChunkRepo
+
+핵심 규칙:
+- 임베딩 호출이 DB INSERT 전 — 임베딩 실패 시 ES 색인 안 들어감 (orphan 방지)
+- plain은 raw_text를 documents에 저장, file은 file_path만 (원본은 디스크)
+- chunk_index로 청크 순서 보존
+"""
 from fastapi import UploadFile
 
 from app.config import settings

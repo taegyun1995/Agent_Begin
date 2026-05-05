@@ -1,4 +1,9 @@
-from pydantic_settings import BaseSettings  # .env 파일을 Python 객체로 읽어주는 라이브러리
+"""앱 전역 설정.
+
+`.env` 파일에서 자동 로드 (pydantic-settings).
+모든 모듈은 `from app.config import settings`로 단일 인스턴스 공유.
+"""
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):

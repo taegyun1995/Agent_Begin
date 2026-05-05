@@ -1,3 +1,13 @@
+"""검색 전략 — Vector / BM25 / Hybrid.
+
+RetrievalStrategy ABC + 3개 구현체. 모두 ES 인덱스를 검색.
+
+- VectorOnlyRetriever: knn_search (dense_vector + cosine). 의미 유사도 강함
+- BM25OnlyRetriever:   match query (nori 분석기). 정확 단어 매칭 강함
+- HybridRetriever:     Vector + BM25 → 코드 측 RRF(k=60)로 결합. 둘의 장점 결합
+
+threshold 의미는 전략마다 다름 (vector: cosine, bm25: BM25 raw, hybrid: 무시).
+"""
 from abc import ABC, abstractmethod
 
 from app.core import es, llm

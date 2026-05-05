@@ -1,3 +1,11 @@
+"""Elasticsearch 클라이언트 + 인덱스 매핑.
+
+- `chunks` 인덱스: 검색 단위 (content + dense_vector + 메타). nori 분석기 적용.
+- `documents` 인덱스: 원본/메타 보관 (검색 X, fetch 전용).
+
+`init_indices()`는 idempotent — 인덱스 없으면 생성, 있으면 skip.
+매핑 변경은 reindex 필요 (ES 한계).
+"""
 from elasticsearch import Elasticsearch
 
 from app.config import settings
