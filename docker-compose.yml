@@ -1,16 +1,47 @@
 version: '3.8'
 
 services:
- db:
-   image: pgvector/pgvector:pg16   # PostgreSQL 16 + pgvector 확장이 포함된 공식 이미지
-   environment:
-     POSTGRES_USER: postgres
-     POSTGRES_PASSWORD: postgres
-     POSTGRES_DB: ragdb
-   ports:
-     - "5432:5432"                 # 로컬 5432 포트로 접근 가능
-   volumes:
-     - pgdata:/var/lib/postgresql/data   # 컨테이너 재시작해도 데이터 유지
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ragdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: Dockerfile.elasticsearch
+    container_name: agent_begin-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false   # 학습 단계 — 인증 비활성
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.18.0
+    container_name: agent_begin-kibana
+    ports:
+      - "5601:5601"
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
 
 volumes:
- pgdata:
+  pgdata:
+  esdata:

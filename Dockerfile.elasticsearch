@@ -1,0 +1,4 @@
+FROM docker.elastic.co/elasticsearch/elasticsearch:8.18.0
+
+# 한국어 형태소 분석기 (조사 처리, BM25 한국어 정확도)
+RUN bin/elasticsearch-plugin install --batch analysis-nori

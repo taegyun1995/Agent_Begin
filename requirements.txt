@@ -2,9 +2,10 @@ fastapi                # API 서버
 uvicorn[standard]      # FastAPI 실행 서버
 python-multipart       # FastAPI 파일 업로드 지원
 charset-normalizer     # 텍스트 파일 인코딩 자동 감지
-psycopg2-binary        # PostgreSQL 연결 드라이버
-pgvector               # pgvector Python 어댑터 (벡터 타입 지원)
-langgraph              # LLM 에이전트 그래프 프레임워크
+psycopg2-binary        # PostgreSQL 연결 드라이버 (Phase 6에서 제거 예정)
+pgvector               # pgvector Python 어댑터 (Phase 6에서 제거 예정)
+elasticsearch>=8,<9   # Elasticsearch 8.x 클라이언트 (서버 버전과 매칭)
+langgraph              # 그래프 오케스트레이션 (분기/state)
 ollama                 # Ollama Python 클라이언트
 python-dotenv          # .env 파일 로드
 pydantic-settings      # 환경변수 설정 관리
