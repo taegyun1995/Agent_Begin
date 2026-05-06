@@ -22,6 +22,9 @@
 brew install ollama
 ollama pull bge-m3
 ollama pull llama3.2
+
+# Ollama를 백그라운드 서비스로 (한 번만, 시스템 부팅 시 자동 시작)
+brew services start ollama
 ```
 
 ### 2. 가상환경 + 의존성
@@ -40,12 +43,14 @@ cp .env.example .env
 
 `.env.example`이 로컬 Docker 기본값으로 채워져 있어 바로 동작. 필요 시 `RETRIEVAL_STRATEGY` 등 조정.
 
-### 4. 실행 (터미널 3개)
+### 4. 실행
+
+> Docker / Ollama는 백그라운드 서비스라 터미널 안 잡음. 앱 프로세스만 포그라운드 (로그 보기 위해).
+> venv 활성화 안 하고 `.venv/bin/...` 직접 호출하는 방식.
 
 ```bash
-docker-compose up -d --build      # 터미널 1: ES + Kibana (첫 빌드 시 nori 설치)
-ollama serve                      # 터미널 2: LLM
-uvicorn app.main:app --reload     # 터미널 3: RAG API (포트 8000)
+docker-compose up -d --build              # 백그라운드: ES + Kibana
+.venv/bin/uvicorn app.main:app --reload   # 터미널 1: RAG API (포트 8000)
 ```
 
 Swagger UI: <http://localhost:8000/docs>
@@ -54,12 +59,12 @@ Kibana: <http://localhost:5601>
 ### 5. Chat UI (선택)
 
 ```bash
-chainlit run chainlit_app.py --port 8001   # 터미널 4: Chainlit UI
+.venv/bin/chainlit run chainlit_app.py --port 8001   # 터미널 2: Chainlit UI
 ```
 
 브라우저: <http://localhost:8001>
 
-Chainlit은 **별도 프로세스**로 RAG 서버를 HTTP 호출. RAG_SERVER_URL 환경변수로 다른 호스트 가리킬 수 있음 (미래 agent server 분리 시 그대로 활용).
+Chainlit은 **별도 프로세스**로 RAG 서버를 HTTP 호출. `RAG_SERVER_URL` 환경변수로 다른 호스트 가리킬 수 있음 (미래 agent server 분리 시 그대로 활용).
 
 ## API
 

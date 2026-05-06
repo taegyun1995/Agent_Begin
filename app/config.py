@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     class Config:
         env_file = ".env"  # 읽어올 .env 파일 경로
+        extra = "ignore"   # Settings에 없는 키 (예: chainlit용 RAG_SERVER_URL) 무시
 
 
 # 앱 전체에서 이 인스턴스를 import해서 사용

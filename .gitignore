@@ -23,6 +23,11 @@ build/
 # 업로드 파일
 uploads/
 
+# Chainlit 자동 생성 (config, translations, db)
+.chainlit/
+chainlit.md
+.files/
+
 # OS
 .DS_Store
 .claude
